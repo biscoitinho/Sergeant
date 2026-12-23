@@ -23,6 +23,7 @@ Gem::Specification.new do |spec|
   spec.files = Dir.chdir(File.expand_path(__dir__)) do
     `git ls-files -z`.split("\x0").reject do |f|
       f.match(%r{\A(?:test|spec|features)/}) ||
+        f.match(%r{\Aamiga/}) ||  # the AmigaOS edition (mruby), not part of the gem
         f.match(%r{\A\.}) ||
         f.match(%r{\.DS_Store$}) ||
         f.match(%r{\.(gif|png|jpg|jpeg|mp4|webm)$}) ||  # Exclude media files
