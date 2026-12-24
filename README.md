@@ -278,6 +278,13 @@ projects=~/projects
 documents=~/Documents
 ```
 
+## 🕹️ Amiga version
+
+There is also a small Sergeant for classic **AmigaOS 3.x**, in [`amiga/`](amiga/README.md):
+one script for [mruby on AmigaOS](https://github.com/biscoitinho/mruby-amiga) that
+runs in a Shell window, with the same keys for moving around, marking, copying,
+moving, deleting and renaming files. It is not part of the gem.
+
 ## 🧪 Development
 
 ### Running Tests

@@ -3,6 +3,7 @@ AllCops:
   Exclude:
     - 'vendor/**/*'
     - 'tmp/**/*'
+    - 'amiga/**/*'   # mruby on AmigaOS, see amiga/README.md
 
 # Disable documentation requirement - not needed for small utility projects
 Style/Documentation:
