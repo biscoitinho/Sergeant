@@ -8,10 +8,10 @@ It is a smaller Sergeant: no curses, gems, preview pane or git on the Amiga,
 but the same idea and the same keys. Walk the directories with the cursor
 keys, mark files with Space, copy, cut and paste them, delete, rename,
 create files and directories, filter, read text files, and run AmigaDOS
-commands.
+commands. `i` shows how full the disk is and what a directory holds.
 
 ```
- Sergeant  Leave it to the Sarge!                   v1.0
+ Sergeant  Leave it to the Sarge!                   v1.1
  Work:mruby                                         3/9
    /                                              parent
    examples/                                       <dir>
@@ -26,8 +26,11 @@ commands.
 
 - AmigaOS 3.0 or newer, 68020 or better
 - mruby for AmigaOS **release 3 or newer** (it needs `Amiga::Console`),
-  with `mruby` in your path
-- the `Assign` command in `C:` (used for the list of volumes and assigns)
+  with `mruby` in your path: from
+  [GitHub](https://github.com/biscoitinho/mruby-amiga/releases) or
+  Aminet (`dev/lang/mruby.lha`)
+- the `Assign` and `Info` commands in `C:` (for the list of volumes and
+  assigns, and the disk space)
 
 ## Running
 
@@ -48,6 +51,13 @@ mruby S:sgt.rb "<DIR>"
 Then `sgt` or `sgt Work:` starts it from any Shell. When you quit, sgt
 prints the directory you were in.
 
+Or, with no script: an alias in `S:Shell-Startup` (it works in every Shell
+opened after that), here with `sgt.rb` kept in `Work:mruby`:
+
+```
+Alias sgt mruby Work:mruby/sgt.rb []
+```
+
 ## Keys
 
 | Key | Does |
@@ -67,6 +77,7 @@ prints the directory you were in.
 | n | new empty file or directory (sgt asks which) |
 | f | filter this directory by part of the name (Esc or Left clears it) |
 | s / S | sizes on or off / total size of the marked items |
+| i | info: size, used and free space of the disk, and what the marked items (or the one under the cursor) hold |
 | : | run an AmigaDOS command in this directory and see its output |
 | R | read the directory and the window size again (after resizing the window) |
 | m, ?, Help | the list of keys |
