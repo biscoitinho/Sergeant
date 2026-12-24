@@ -10,7 +10,7 @@
 # Press m inside for the keys.
 
 C = Amiga::Console
-SGT_VERSION = '1.0'
+SGT_VERSION = '1.1'
 
 # ---------------------------------------------------------------- paths
 #
@@ -102,13 +102,70 @@ module FileOps
 
   # Total size of the files in a list of paths (directories counted in)
   def self.total(paths)
-    paths.inject(0) do |sum, path|
+    stats(paths)[0]
+  end
+
+  # [bytes, files, directories] under a list of paths
+  def self.stats(paths)
+    bytes = files = dirs = 0
+    paths.each do |path|
       if File.directory?(path)
-        sum + total(Dir.entries(path).reject { |n| n == '.' || n == '..' }.map { |n| AmigaPath.join(path, n) })
+        names = Dir.entries(path).reject { |n| n == '.' || n == '..' } rescue []
+        b, f, d = stats(names.map { |n| AmigaPath.join(path, n) })
+        bytes += b
+        files += f
+        dirs += d + 1
       else
-        sum + (File.size(path) rescue 0)
+        bytes += (File.size(path) rescue 0)
+        files += 1
       end
     end
+    [bytes, files, dirs]
+  end
+end
+
+# ---------------------------------------------------------------- disks
+
+module Disk
+  # One line of the Info command.  The Info of AmigaOS 3.x gives the size
+  # (976M) and the used and free space in blocks:
+  #   DH0:      976M   512000   488000  51%   0  Read/Write  System
+  # other versions give all three as sizes and add a Type column:
+  #   DH0:   235.9G    67.0G   168.8G  28%    0 read/write FFS  System
+  LINE = %r{\A(\S+:)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\d+)%\s+\d+\s+(read/write|read only|validating|write protected)\s+(.*)\z}i
+  UNIT = { '' => 1, 'B' => 1, 'K' => 1024, 'M' => 1024**2, 'G' => 1024**3, 'T' => 1024**4 }
+
+  # "235.9G" -> bytes, nil for a bare number (a count of blocks)
+  def self.bytes(text)
+    m = /\A(\d+)(?:\.(\d+))?([BKMGT])\z/i.match(text)
+    return nil unless m
+    unit = UNIT[m[3].upcase]
+    frac = m[2] ? m[2].to_i * unit / 10**m[2].length : 0
+    m[1].to_i * unit + frac
+  end
+
+  # The disk a path is on: { device:, name:, size:, used:, free:, percent:,
+  # state: } (sizes in bytes), or nil when Info cannot tell
+  def self.info(path)
+    vol = path[0..path.index(':')]
+    out = `Info "#{vol}"`
+    typed = out.lines.any? { |l| l =~ /\AUnit\b.*\bType\b/ }
+    out.each_line do |l|
+      m = LINE.match(l.chomp.strip)
+      next unless m && (size = bytes(m[2]))
+      used = bytes(m[3])
+      free = bytes(m[4])
+      unless used && free                      # blocks
+        all_b = m[3].to_i + m[4].to_i
+        used = all_b > 0 ? size * m[3].to_i / all_b : 0
+        free = size - used
+      end
+      name = m[7].strip
+      name = name.sub(/\A\S+\s*/, '') if typed  # drop the Type column
+      return { device: m[1], name: name, size: size, used: used, free: free,
+               percent: m[5].to_i, state: m[6] }
+    end
+    nil
   end
 end
 
@@ -383,6 +440,7 @@ class Sergeant
     when 'v', '~' then goto(nil)
     when 's' then @show_sizes = !@show_sizes
     when 'S' then show_marked_size
+    when 'i' then info
     when ':' then run_command
     when 'R' then refresh
     when 'm', '?', :help then help
@@ -530,7 +588,7 @@ class Sergeant
     return @msg = 'A name cannot contain : or /' if name.include?(':') || name.include?('/')
     begin
       File.rename(item.path, AmigaPath.join(@dir, name))
-      load_items(name)
+        load_items(name)
     rescue SystemCallError => e
       @msg = "Rename failed: #{e.message}"
     end
@@ -627,6 +685,60 @@ class Sergeant
     @msg = "Can't read: #{e.message}"
   end
 
+  # i: the disk this directory is on, and what the marked items (or the
+  # one under the cursor) hold
+  def info
+    path = @dir || (current && current.path)
+    return unless path
+    busy('Counting...')
+    disk = Disk.info(path)
+    lines = []
+    if disk
+      bar_w = 20
+      full = disk[:percent] * bar_w / 100
+      lines << ['Disk', "#{disk[:name]} (#{disk[:device]})  #{disk[:state]}"]
+      lines << ['Size', human_size(disk[:size])]
+      lines << ['Used', "#{human_size(disk[:used])}  [#{'#' * full}#{'.' * (bar_w - full)}] #{disk[:percent]}%"]
+      lines << ['Free', human_size(disk[:free])]
+    else
+      lines << ['Disk', "Info has no details about #{path}"]
+    end
+    paths = targets
+    unless paths.empty?
+      bytes, files, dirs = FileOps.stats(paths)
+      what = if paths.size > 1 then "#{paths.size} marked items"
+             else
+               AmigaPath.basename(paths[0]) + (File.directory?(paths[0]) ? '/' : '')
+             end
+      folders = paths.count { |pth| File.directory?(pth) }
+      dirs -= folders                     # not the items themselves
+      lines << ['', '']
+      lines << ['Item', what]
+      lines << [folders > 0 ? 'Holds' : 'Size',
+                bytes < 1024 ? "#{bytes} bytes" : "#{human_size(bytes)}  (#{bytes} bytes)"]
+      lines << ['', "#{count(files, 'file')}, #{count(dirs, 'directory', 'directories')} inside"] if folders > 0
+      if disk && disk[:used] > 0
+        share = bytes * 100 / disk[:used]
+        lines << ['', "#{share > 0 ? share : '<1'}% of the used space"]
+      end
+    end
+    out = C.clear + title_bar(@cols) + C.move(2, 1) + C.style(:underline, :bold) +
+          fit(" Info - #{path}", @cols) + C.style
+    lines.each_with_index do |(k, t), i|
+      break if i + 4 > @rows - 1
+      out << C.move(i + 4, 3) << C.style(:bold) << k.ljust(8) << C.style << fit(t, @cols - 11)
+    end
+    out << C.move(@rows, 1) << key_bar([['any key', 'back']], @cols) << PARK
+    C.write(out)
+    C.getkey
+    C.write(C.clear)
+  end
+
+  # count(3, 'file') -> "3 files"
+  def count(n, one, many = "#{one}s")
+    "#{n} #{n == 1 ? one : many}"
+  end
+
   def help
     keys = [
       ['Up/Down  k/j', 'move'],
@@ -643,6 +755,7 @@ class Sergeant
       ['n', 'new file or directory'],
       ['f', 'filter this directory'],
       ['s / S', 'sizes on/off / size of marked'],
+      ['i', 'disk space, size of marked'],
       [':', 'run an AmigaDOS command here'],
       ['R', 'reread directory and window size'],
       ['q  Esc', 'quit (Esc clears a filter first)']
@@ -651,7 +764,7 @@ class Sergeant
           fit(' Keys - Sergeant for AmigaOS', @cols) + C.style
     keys.each_with_index do |(k, t), i|
       break if i + 4 > @rows - 1
-      out << C.move(i + 4, 3) << C.style(:bold) << k.ljust(20) << C.style << t
+      out << C.move(i + 4, 3) << C.style(:bold) << k.ljust(20) << C.style << fit(t, @cols - 23)
     end
     out << C.move(@rows, 1) << key_bar([['any key', 'back']], @cols) << PARK
     C.write(out)
